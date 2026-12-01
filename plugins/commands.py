@@ -1,7 +1,6 @@
-from pyrogram import filters
+from pyrogram import Client, filters
 from pyrogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from bot import AutoCaptionBot
 from translation import Translation
 
 
@@ -19,7 +18,7 @@ START_BUTTON = InlineKeyboardMarkup(
 )
 
 
-@AutoCaptionBot.on_message(filters.command("start") & filters.private)
+@Client.on_message(filters.command("start") & filters.private)
 async def start(bot, message):
     await message.reply_text(
         Translation.START_TEXT.format(message.from_user.first_name),
@@ -29,7 +28,7 @@ async def start(bot, message):
     )
 
 
-@AutoCaptionBot.on_callback_query()
+@Client.on_callback_query()
 async def callbacks(bot, query: CallbackQuery):
     if query.data == "close_data":
         await query.message.delete()
