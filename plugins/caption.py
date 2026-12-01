@@ -2,11 +2,10 @@ import asyncio
 import datetime
 import logging
 
-from pyrogram import filters
+from pyrogram import Client, filters
 from pyrogram.errors import FloodWait
 from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from bot import AutoCaptionBot
 from database.database import (
     del_button, del_caption, get_button, get_caption, update_button, update_caption,
 )
@@ -30,7 +29,7 @@ def _parse_button(value):
     )
 
 
-@AutoCaptionBot.on_message(filters.private & filters.text & ~filters.edited)
+@Client.on_message(filters.private & filters.text & ~filters.edited)
 async def set_or_remove(bot, message):
     parts = message.text.strip().split(maxsplit=2)
     command = parts[0].split("@", 1)[0].lower()
@@ -141,7 +140,7 @@ async def _edit_message(bot, message, caption, markup):
             return
 
 
-@AutoCaptionBot.on_message(
+@Client.on_message(
     filters.channel & (filters.video | filters.document | filters.audio)
     & ~filters.edited,
     group=-1,
