@@ -1,119 +1,170 @@
-import logging
-logging.basicConfig(level=logging.DEBUG,
-                    format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
-logger = logging.getLogger(__name__)
-
 import asyncio
 import datetime
+import logging
+
 from pyrogram import filters
-from bot import autocaption
-from config import Config
-from database.database import *
-from pyrogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 from pyrogram.errors import FloodWait
+from pyrogram.types import InlineKeyboardButton, InlineKeyboardMarkup
+
+from bot import AutoCaptionBot
+from database.database import (
+    del_button, del_caption, get_button, get_caption, update_button, update_caption,
+)
+
+logger = logging.getLogger(__name__)
 
 
-@autocaption.on_message(filters.private & ~filters.edited)
-async def set(bot, message):
-    if ("/set_cap" in message.text) and ((len(message.text.split(' ')) == 2) or (len(message.text.split(' ')) == 1)):
-        await message.reply_text("🖊️ 𝐒𝐄𝐓 𝐂𝐀𝐏𝐓𝐈𝐎𝐍 \n\nUse this command to set custom caption for any of your channels.\n\n👉 `/set_cap -1001448973320 My Caption`", quote = True)
-    elif ("/set_cap" in message.text) and (len(message.text.split(' ')) != 2) and (len(message.text.split(' ')) != 1):
-        caption = message.text.markdown.split(' ', 2)[2]
-        channel = message.text.split(' ', 2)[1].replace("-100", "")
+def _channel_key(value):
+    value = str(value).strip()
+    if value.startswith("-100"):
+        value = value[4:]
+    return int(value)
+
+
+def _parse_button(value):
+    name, separator, url = value.partition(" | ")
+    if not separator or not name.strip() or not url.strip():
+        raise ValueError("Use: Button name | https://example.com")
+    return InlineKeyboardMarkup(
+        [[InlineKeyboardButton(name.strip(), url=url.strip())]]
+    )
+
+
+@AutoCaptionBot.on_message(filters.private & filters.text & ~filters.edited)
+async def set_or_remove(bot, message):
+    parts = message.text.strip().split(maxsplit=2)
+    command = parts[0].split("@", 1)[0].lower()
+    args = parts[1:]
+
+    if command in ("/set_cap", "/set_btn"):
+        if len(args) != 2:
+            example = (
+                "/set_cap -1001234567890 Your caption"
+                if command == "/set_cap"
+                else "/set_btn -1001234567890 Button name | https://t.me/channel"
+            )
+            return await message.reply_text(f"Usage: `{example}`", quote=True)
+
         try:
-            a = await get_caption(channel)
-            b = a.caption
-        except:
-            await update_caption(channel, caption)
-            return await message.reply_text(f"**--Your Caption--:**\n\n{caption}", quote=True)
-        await message.reply_text("⚠️\n\nA caption already seted for this channel, you should first use /rmv_cap command to remove the current caption and then try seting new.", quote=True)
-           
-    if ("/set_btn" in message.text) and ((len(message.text.split(' ')) == 2) or (len(message.text.split(' ')) == 1)):
-        await message.reply_text("🖊️ 𝐒𝐄𝐓 BUTTON \n\nUse this command to set button for any of your channels.\nSend a Button name and URL(separated by ' | ').\n\n👉 `/set_btn -1001448973320 Channel | https://t.me/channel`", quote = True)
-    elif ("/set_btn" in message.text) and (len(message.text.split(' ')) != 2) and (len(message.text.split(' ')) != 1):
-        button = message.text.split(' ', 2)[2]
-        channel = message.text.split(' ', 2)[1].replace("-100", "").replace("1", "")
-        try:
-            a = await get_button(channel)
-            b = a.button
-        except:
-            await update_button(channel, button)
-            return await message.reply_text(f"**--Your Button--:**\n\n{button}", quote=True, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(button.split(' | ')[0], url=f"{button.rsplit(' ', 1)[1]}")]]))
-        await message.reply_text("⚠️\n\nA button already seted for this channel, you should first use /rmv_btn command to remove the current button and then try seting new.", quote=True)
-           
-    if (message.text == "/rmv_cap"):
-        await message.reply_text("Use this command to remove the current caption of any of your channels.\n\n👉 `/rmv_cap -1001448973320`", quote = True)
-    elif ("/rmv_cap" in message.text) and (len(message.text.split(' ')) != 1):
-        channel = message.text.split(' ', 1)[1].replace("-100", "")
-        try:
-            a = await get_caption(channel)
-            b = a.caption
-        except:
-            return await message.reply_text("Caption not setted yet!", quote=True)     
-        await del_caption(channel)
-        await message.reply_text("✅The Caption Removed Successfully.", quote=True)
+            channel_id = _channel_key(args[0])
+        except ValueError:
+            return await message.reply_text("Invalid channel ID.", quote=True)
 
-    if (message.text == "/rmv_btn"):
-        await message.reply_text("Use this command to remove the current button of any of your channels.\n\n👉 `/rmv_btn -1001448973320`", quote = True)
-    elif ("/rmv_btn" in message.text) and (len(message.text.split(' ')) != 1):
-        channel = message.text.split(' ', 1)[1].replace("-100", "").replace("1", "")
-        try:
-            a = await get_button(channel)
-            b = a.button
-        except:
-            return await message.reply_text("Button not setted yet!", quote=True)     
-        await del_button(channel)
-        await message.reply_text("✅The Button Removed Successfully.", quote=True)
+        value = args[1]
+        is_caption = command == "/set_cap"
+        getter = get_caption if is_caption else get_button
+        setter = update_caption if is_caption else update_button
+        label = "Caption" if is_caption else "Button"
 
-
-
-@autocaption.on_message(filters.channel & (filters.video | filters.document | filters.audio ) & ~filters.edited, group=-1)
-async def edit(bot, message):
-    m = message.video or message.document or message.audio
-    try:
-        channel = str(message.chat.id).replace('-100', '').replace('1', '')
-        btn = await get_button(int(channel))
-        button = btn.button
-    except:
-        button = None
-        pass
-    try:
-        channel = str(message.chat.id).replace('-100', '')
-        cap = await get_caption(int(channel))
-        if message.audio:
-            caption = cap.caption.replace("{duration}", str(datetime.timedelta(seconds = m.duration))).replace("{mime_type}", m.mime_type).replace("{filename}", m.file_name).replace("{artist}", m.performer).replace("{title}", m.title).replace("{ext}", "." + m.file_name.rsplit('.', 1)[1])
-        elif message.video:
-            caption = cap.caption.replace("{duration}", str(datetime.timedelta(seconds = m.duration))).replace("{mime_type}", m.mime_type).replace("{filename}", m.file_name).replace("{width}", str(m.width)).replace("{height}", str(m.height)).replace("{ext}", "." + m.file_name.rsplit('.', 1)[1])
-        elif message.document:
-            caption = cap.caption.replace("{mime_type}", m.mime_type).replace("{filename}", m.file_name).replace("{ext}", "." + m.file_name.rsplit('.', 1)[1])
-    except:
-        caption = None
-        pass
-       
-    if button is not None:
-        Url = button.rsplit(' ', 1)[1]
-        Name = button.split(' | ')[0]
-        if caption is not None:
+        markup = None
+        if not is_caption:
             try:
-                await bot.edit_message_caption(chat_id = message.chat.id, message_id = message.message_id, caption = caption, parse_mode = "markdown", reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(Name, url=f"{Url}")]]))
-            except FloodWait as e:
-                print(f"Sleeping for {e.x}s")
-                await asyncio.sleep(e.x)
-            except Exception as e:
-                print(e)
-        elif caption is None:
-            try:
-                await bot.edit_message_caption(chat_id = message.chat.id, message_id = message.message_id, reply_markup=InlineKeyboardMarkup([[InlineKeyboardButton(Name, url=f"{Url}")]]))
-            except FloodWait as e:
-                print(f"Sleeping for {e.x}s")
-                await asyncio.sleep(e.x)
-            except Exception as e:
-                print(e)
-    elif (button is None) and (caption is not None):
+                markup = _parse_button(value)
+            except ValueError as error:
+                return await message.reply_text(str(error), quote=True)
+
+        # get_caption/get_button return None when no record exists; they do not raise.
+        if await getter(channel_id) is not None:
+            suffix = "cap" if is_caption else "btn"
+            return await message.reply_text(
+                f"A {label.lower()} is already set. Remove it with /rmv_{suffix} first.",
+                quote=True,
+            )
+
+        await setter(channel_id, value)
+        return await message.reply_text(
+            f"**--Your {label}--:**\n\n{value}",
+            quote=True,
+            reply_markup=markup,
+        )
+
+    if command in ("/rmv_cap", "/rmv_btn"):
+        if len(args) != 1:
+            return await message.reply_text(
+                f"Usage: `{command} -1001234567890`", quote=True
+            )
         try:
-            await bot.edit_message_caption(chat_id = message.chat.id, message_id = message.message_id, caption = caption, parse_mode = "markdown")
-        except FloodWait as e:
-            print(f"Sleeping for {e.x}s")
-            await asyncio.sleep(e.x)
-        except Exception as e:
-            print(e)
+            channel_id = _channel_key(args[0])
+        except ValueError:
+            return await message.reply_text("Invalid channel ID.", quote=True)
+
+        is_caption = command == "/rmv_cap"
+        getter = get_caption if is_caption else get_button
+        remover = del_caption if is_caption else del_button
+        label = "Caption" if is_caption else "Button"
+        if await getter(channel_id) is None:
+            return await message.reply_text(f"{label} is not set yet.", quote=True)
+        await remover(channel_id)
+        return await message.reply_text(f"✅ {label} removed successfully.", quote=True)
+
+
+def _make_caption(template, media):
+    filename = getattr(media, "file_name", None) or ""
+    extension = "." + filename.rsplit(".", 1)[1] if "." in filename else ""
+    duration = getattr(media, "duration", None)
+    replacements = {
+        "{filename}": filename,
+        "{ext}": extension,
+        "{mime_type}": getattr(media, "mime_type", None) or "",
+        "{duration}": str(datetime.timedelta(seconds=duration or 0)),
+        "{width}": str(getattr(media, "width", None) or ""),
+        "{height}": str(getattr(media, "height", None) or ""),
+        "{artist}": getattr(media, "performer", None) or "",
+        "{title}": getattr(media, "title", None) or "",
+    }
+    for placeholder, value in replacements.items():
+        template = template.replace(placeholder, value)
+    return template
+
+
+async def _edit_message(bot, message, caption, markup):
+    while True:
+        try:
+            await bot.edit_message_caption(
+                chat_id=message.chat.id,
+                message_id=message.id,
+                caption=caption,
+                parse_mode="markdown" if caption is not None else None,
+                reply_markup=markup,
+            )
+            return
+        except FloodWait as error:
+            wait_seconds = getattr(error, "value", getattr(error, "x", 1))
+            logger.warning("Flood wait: sleeping for %s seconds", wait_seconds)
+            await asyncio.sleep(wait_seconds)
+        except Exception:
+            logger.exception(
+                "Failed to apply caption/button to message %s in channel %s",
+                message.id,
+                message.chat.id,
+            )
+            return
+
+
+@AutoCaptionBot.on_message(
+    filters.channel & (filters.video | filters.document | filters.audio)
+    & ~filters.edited,
+    group=-1,
+)
+async def apply_caption_and_button(bot, message):
+    media = message.video or message.document or message.audio
+    channel_id = _channel_key(message.chat.id)
+
+    caption_record = await get_caption(channel_id)
+    button_record = await get_button(channel_id)
+
+    caption = (
+        _make_caption(caption_record.caption, media)
+        if caption_record is not None
+        else None
+    )
+
+    markup = None
+    if button_record is not None:
+        try:
+            markup = _parse_button(button_record.button)
+        except ValueError:
+            logger.error("Invalid saved button for channel %s", channel_id)
+
+    if caption is not None or markup is not None:
+        await _edit_message(bot, message, caption, markup)
