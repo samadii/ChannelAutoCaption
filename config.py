@@ -1,7 +1,8 @@
 import os
 
-class Config(object):
-    BOT_TOKEN = os.environ.get("BOT_TOKEN", "")
-    API_ID = int(os.environ.get("API_ID", 12345))
-    API_HASH = os.environ.get("API_HASH", "")
-    DB_URL = os.environ.get("DATABASE_URL", "")
+class Config:
+    BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+    API_ID = int(os.getenv("API_ID", "12345"))
+    API_HASH = os.getenv("API_HASH", "").strip()
+    DB_URL = (os.getenv("DATABASE_URL") or os.getenv("MONGODB_URI") or "sqlite:///channel_autocaption.db").strip()
+    MONGO_DB_NAME = os.getenv("MONGO_DB_NAME", "channel_autocaption").strip()
